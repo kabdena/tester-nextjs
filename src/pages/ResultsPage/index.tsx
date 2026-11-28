@@ -47,7 +47,10 @@ const Index = () => {
         setQuestions(loaded);
         // Попытка попадает в локальную историю, а статусы вопросов —
         // в «Работу над ошибками».
-        if (await recordCurrentAttempt(loaded)) {
+        // Цель — только при первой записи попытки, а не на каждое
+        // открытие результатов (перезагрузка, «Назад», возврат с главной).
+        const { isNew } = await recordCurrentAttempt(loaded);
+        if (isNew) {
           reachGoal('attempt_saved');
         }
         setMistakes(await loadMistakeQuestions());

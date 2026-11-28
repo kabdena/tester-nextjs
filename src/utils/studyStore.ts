@@ -74,14 +74,38 @@ export const loadQuestionStats = async (): Promise<QuestionStats> =>
  * Записывает завершённую попытку в историю (вызывается на странице результатов).
  * Статистика вопросов обновляется один раз за попытку; запись о попытке —
  * перезаписывается, если человек вернулся в тест и ответил ещё.
- * Возвращает true, если что-то записано.
+ * saved — что-то записано; isNew — попытка записана впервые (до этого
+ * recordedAt не было). Повторные открытия результатов дают isNew: false.
  */
+export type RecordAttemptResult = { saved: boolean; isNew: boolean };
+
+// Запись текущей попытки, которая сейчас идёт: второй одновременный вызов
+// (StrictMode в dev, двойное монтирование) ждёт первый и не считается новым.
+let recordingInFlight: Promise<RecordAttemptResult> | null = null;
+
 export const recordCurrentAttempt = async (
   questions: StudyQuestion[],
-): Promise<boolean> => {
+): Promise<RecordAttemptResult> => {
+  if (recordingInFlight) {
+    const result = await recordingInFlight;
+    return { saved: result.saved, isNew: false };
+  }
+  recordingInFlight = writeCurrentAttempt(questions);
+  try {
+    return await recordingInFlight;
+  } finally {
+    recordingInFlight = null;
+  }
+};
+
+const writeCurrentAttempt = async (
+  questions: StudyQuestion[],
+): Promise<RecordAttemptResult> => {
   const progress = loadProgress();
   const answeredCount = Object.keys(progress.selectedAnswers).length;
-  if (questions.length === 0 || answeredCount === 0) return false;
+  if (questions.length === 0 || answeredCount === 0) {
+    return { saved: false, isNew: false };
+  }
 
   const withIds = await withQuestionIds(questions);
   const results = getAnswerResults(withIds, progress.selectedAnswers);
@@ -127,7 +151,7 @@ export const recordCurrentAttempt = async (
   }
 
   saveProgress({ attemptId, recordedAt: progress.recordedAt ?? now });
-  return true;
+  return { saved: true, isNew: !progress.recordedAt };
 };
 
 // Все известные вопросы: загруженные файлы + текущий набор теста

@@ -62,6 +62,20 @@ type UploadTestProps = {
   onHasFilesChange?: (hasFiles: boolean) => void;
 };
 
+// Цель «файлы восстановлены» — раз за сессию вкладки, а не на каждый
+// заход на главную. Без sessionStorage (приватный режим) — как раньше.
+const RESTORED_GOAL_KEY = 'metrika:uploaded_files_restored';
+
+const reportFilesRestoredOnce = () => {
+  try {
+    if (sessionStorage.getItem(RESTORED_GOAL_KEY)) return;
+    sessionStorage.setItem(RESTORED_GOAL_KEY, '1');
+  } catch {
+    // sessionStorage недоступен — отправляем цель без защиты от повторов
+  }
+  reachGoal('uploaded_files_restored');
+};
+
 const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -86,7 +100,7 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
       .then((files) => {
         if (files.length > 0) {
           setTestFiles(files);
-          reachGoal('uploaded_files_restored');
+          reportFilesRestoredOnce();
         }
       })
       .catch((err) => console.error(err))
