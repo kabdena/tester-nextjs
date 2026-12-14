@@ -245,6 +245,7 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
       );
       return;
     }
+    reachGoal('test_start');
     router.push('/quiz');
   };
 
