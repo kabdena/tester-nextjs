@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import mammoth from 'mammoth';
 import { useRouter } from 'next/navigation';
 import Button from '@/components/Button';
+import EmptyFileHint, { EMPTY_FILE_ERROR } from '@/components/EmptyFileHint';
 import { reachGoal } from '@/utils/metrika';
 import {
   parseSourceHtml,
@@ -86,9 +87,7 @@ const TestConverter: React.FC = () => {
       const { questions: parsed, warnings } = parseSourceHtml(html);
 
       if (parsed.length === 0) {
-        setError(
-          'Не удалось распознать ни одного вопроса. Убедитесь, что вопросы пронумерованы (1., 2., …), а варианты идут списком под ними.',
-        );
+        setError(EMPTY_FILE_ERROR);
         reachGoal('convert_empty');
         return;
       }
@@ -211,6 +210,7 @@ const TestConverter: React.FC = () => {
       {error && (
         <div className="glass-card border-error-border! bg-error-bg! text-error text-sm text-center mb-6 py-3 px-4 animate-scale-in">
           {error}
+          {error === EMPTY_FILE_ERROR && <EmptyFileHint />}
         </div>
       )}
 

@@ -2,11 +2,11 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import mammoth from 'mammoth';
-import Link from 'next/link';
 import { getEndOfTheWord } from '@/utils/utils';
 import { reachGoal } from '@/utils/metrika';
 import { loadUploadedFiles, saveUploadedFiles } from '@/utils/questionsStore';
 import { parseSourceHtml } from '@/utils/convertTest';
+import { getEmptyUploadParams } from '@/utils/emptyUpload';
 import { getFileId, getLegacyFileId, withQuestionIds } from '@/utils/ids';
 import {
   getFileStudyStats,
@@ -19,6 +19,7 @@ import {
   type UploadedFile,
 } from '@/utils/studyStore';
 import Button from '@/components/Button';
+import EmptyFileHint, { EMPTY_FILE_ERROR } from '@/components/EmptyFileHint';
 import { useRouter } from 'next/navigation';
 
 type Question = StudyQuestion & { images: string[] };
@@ -56,6 +57,9 @@ const requestPersistentStorage = () => {
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+// Тег в начале строки: регистр и пробелы внутри скобок не важны.
+const TAG_RE = /^<\s*(question\s*[23]?|variant)\s*>/i;
+
 type UploadTestProps = {
   // Вызывается после восстановления файлов из IndexedDB и при каждом
   // изменении «есть ли файлы» — главная по нему сжимает шапку.
@@ -79,7 +83,6 @@ const reportFilesRestoredOnce = () => {
 const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [suggestConverter, setSuggestConverter] = useState(false);
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -126,7 +129,6 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
     setIsLoading(true);
     setError(null);
     setNotice(null);
-    setSuggestConverter(false);
 
     if (file && file.type === DOCX_MIME) {
       try {
@@ -172,11 +174,8 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
         }
 
         if (parsedQuestions.length === 0) {
-          setError(
-            'В файле не найдено ни одного вопроса в формате тестера (теги <question> и <variant> в начале строки).',
-          );
-          setSuggestConverter(true);
-          reachGoal('upload_empty');
+          setError(EMPTY_FILE_ERROR);
+          reachGoal('upload_empty', getEmptyUploadParams(content));
           return;
         }
 
@@ -291,33 +290,21 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
         .map((img) => img.getAttribute('src') || '')
         .filter(Boolean);
 
-      if (text.startsWith('<question3>')) {
+      const tag = TAG_RE.exec(text);
+      const tagName = tag?.[1].toLowerCase().replace(/\s/g, '');
+      const content = text.slice(tag?.[0].length ?? 0);
+
+      if (tagName && tagName !== 'variant') {
         if (currentQuestion) questions.push(currentQuestion);
         currentQuestion = {
-          question: text.replace('<question3>', ''),
-          type: 'question3',
+          question: content,
+          type: tagName,
           variants: [],
           images,
         };
-      } else if (text.startsWith('<question2>')) {
-        if (currentQuestion) questions.push(currentQuestion);
-        currentQuestion = {
-          question: text.replace('<question2>', ''),
-          type: 'question2',
-          variants: [],
-          images,
-        };
-      } else if (text.startsWith('<question>')) {
-        if (currentQuestion) questions.push(currentQuestion);
-        currentQuestion = {
-          question: text.replace('<question>', ''),
-          type: 'question',
-          variants: [],
-          images,
-        };
-      } else if (text.startsWith('<variant>') && currentQuestion) {
+      } else if (tagName && currentQuestion) {
         currentQuestion.variants.push({
-          text: text.replace('<variant>', '').replace(/\+$/, '').trim(),
+          text: content.replace(/\+$/, '').trim(),
           correct: currentQuestion.variants.length === 0,
         });
       } else if (currentQuestion && images.length > 0) {
@@ -356,20 +343,7 @@ const UploadTest: React.FC<UploadTestProps> = ({ onHasFilesChange }) => {
       {error && (
         <div className="glass-card border-error-border! bg-error-bg! text-error text-sm text-center mb-6 py-3 px-4 animate-scale-in">
           {error}
-          {suggestConverter && (
-            <div className="mt-2 text-text-secondary">
-              Похоже, тест в другом формате (вопросы 1., 2., … и варианты
-              списком).{' '}
-              <Link
-                href="/convert"
-                onClick={() => reachGoal('convert_hint_click')}
-                className="text-accent hover:text-accent-hover underline underline-offset-2 transition-colors"
-              >
-                Попробуйте конвертер
-              </Link>
-              .
-            </div>
-          )}
+          {error === EMPTY_FILE_ERROR && <EmptyFileHint showFormatHelp />}
         </div>
       )}
 

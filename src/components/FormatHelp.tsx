@@ -87,8 +87,7 @@ const FormatHelp = () => {
               Требования к файлу теста
             </h2>
             <p className="text-sm text-text-muted mb-6">
-              Шрифт и оформление не важны — программа читает только теги и
-              структуру абзацев.
+              Подойдёт любой из двух видов: с номерами или с тегами.
             </p>
 
             <div className="space-y-5 text-sm">
@@ -109,8 +108,19 @@ const FormatHelp = () => {
                   2. Структура
                 </h3>
                 <p className="text-text-secondary leading-relaxed mb-2">
-                  Каждый вопрос и каждый вариант — с новой строки (абзаца), тег
-                  стоит в самом начале строки:
+                  <span className="text-text-primary">С номерами.</span> Варианты
+                  — с буквами или списком Word, верный — жирным или со знаком{' '}
+                  <code>+</code>:
+                </p>
+                <pre className="glass-card-raised p-3 mb-4 text-xs text-text-secondary overflow-x-auto whitespace-pre-wrap">
+                  {`1. Столица Казахстана?
+A) Алматы
+B) Астана+
+C) Шымкент`}
+                </pre>
+                <p className="text-text-secondary leading-relaxed mb-2">
+                  <span className="text-text-primary">С тегами.</span> Тег стоит в
+                  самом начале строки, верный вариант — первый:
                 </p>
                 <pre className="glass-card-raised p-3 text-xs text-text-secondary overflow-x-auto whitespace-pre-wrap">
                   {`<question>Столица Казахстана?
@@ -142,14 +152,14 @@ const FormatHelp = () => {
                     абзацы.
                   </li>
                   <li>Несколько вопросов или вариантов в одном абзаце.</li>
+                  <li>После номера вопроса нет пробела.</li>
                   <li>
-                    Перед тегом стоит пробел или другой символ — строка должна
-                    начинаться ровно с <code>&lt;question&gt;</code> или{' '}
+                    Перед тегом стоит номер или другой символ — строка должна
+                    начинаться с <code>&lt;question&gt;</code> или{' '}
                     <code>&lt;variant&gt;</code>.
                   </li>
                   <li>
-                    Тег написан неверно (например <code>(question)</code>,{' '}
-                    <code>&lt; question &gt;</code>).
+                    Тег в других скобках, например <code>(question)</code>.
                   </li>
                 </ul>
               </section>

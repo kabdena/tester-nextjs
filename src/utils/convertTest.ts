@@ -43,15 +43,23 @@ const stripQuestionNumber = (text: string): string =>
 // Буквенная метка варианта: «A) », «b. », «В) » (латиница и кириллица).
 const VARIANT_LETTER_RE = /^\s*\+?\s*[A-Za-zА-ЯЁа-яё]\s*[.)]\s+/;
 
+// То же, но пробел после скобки необязателен («A)Текст») и есть казахские
+// буквы. После точки пробел нужен всегда, иначе заденем инициалы «А.Б. Иванов».
+const LOOSE_VARIANT_LETTER_RE =
+  /^\s*\+?\s*[A-Za-zА-ЯЁа-яёӘәҒғҚқҢңӨөҰұҮүҺһІі]\s*(?:\)\s*|\.\s+)/;
+
+// Метка первого варианта: «A» латиницей или кириллицей.
+const FIRST_LETTER_RE = /^\+?\s*[AaАа]\s*[.)]/;
+
 // Маркер правильного ответа «+» — в начале или в конце строки.
 const CORRECT_MARKER_RE = /^\s*\+|\+\s*$/;
 
 // Срезает маркеры «+» в начале/конце и буквенную метку варианта, нормализует.
-const stripCorrectMarker = (text: string): string =>
+const stripCorrectMarker = (text: string, letterRe: RegExp): string =>
   normalizeText(
     text
       .replace(/^\s*\+\s*/, '')
-      .replace(VARIANT_LETTER_RE, '')
+      .replace(letterRe, '')
       .replace(/\s*\+\s*$/, ''),
   );
 
@@ -66,6 +74,8 @@ type SourceItem = {
   numbered: boolean;
   // абзац с буквенной меткой «A) …» — вариант ответа, а не текст вопроса
   lettered: boolean;
+  // то же по нестрогой метке: «A)…» без пробела, казахские буквы
+  looseLettered: boolean;
   correct: boolean;
   images: string[];
 };
@@ -91,6 +101,7 @@ const collectItems = (root: Element): SourceItem[] => {
           text: '',
           numbered: false,
           lettered: false,
+          looseLettered: false,
           correct: false,
           images: [],
         });
@@ -100,16 +111,15 @@ const collectItems = (root: Element): SourceItem[] => {
       if (tag === 'li' || tag === 'p' || /^h[1-6]$/.test(tag)) {
         const raw = child.textContent || '';
         const text = normalizeText(raw);
+        const isPlain = tag !== 'li' && !QUESTION_NUMBER_RE.test(raw);
         const correct =
           !!child.querySelector('strong, b') || CORRECT_MARKER_RE.test(text);
         items.push({
           kind: tag === 'li' ? 'li' : 'p',
           text,
           numbered: tag !== 'li' && QUESTION_NUMBER_RE.test(raw),
-          lettered:
-            tag !== 'li' &&
-            !QUESTION_NUMBER_RE.test(raw) &&
-            VARIANT_LETTER_RE.test(text),
+          lettered: isPlain && VARIANT_LETTER_RE.test(text),
+          looseLettered: isPlain && LOOSE_VARIANT_LETTER_RE.test(text),
           correct,
           images: collectImages(child),
         });
@@ -133,7 +143,7 @@ const collectItems = (root: Element): SourceItem[] => {
  *  2) списочный — и вопрос, и варианты являются пунктами <li> авто-нумерованного
  *     списка (номер не попадает в текст), вопрос-виньетка распознаётся по «?»
  *     либо по заметной длине.
- * Варианты — пункты списка <li> либо абзацы с буквенной меткой «A) …».
+ * Варианты — пункты списка <li> либо абзацы с буквенной меткой «A) …», «A)…».
  * Правильный вариант помечен жирным (<strong>) и/или знаком «+» в начале или
  * в конце строки.
  */
@@ -142,6 +152,37 @@ export const parseSourceHtml = (html: string): ConvertResult => {
   const doc = parser.parseFromString(html, 'text/html');
   const items = collectItems(doc.body);
 
+  // Нестрогие метки включаем, только если без них вопросов нет или варианты
+  // в файле и так набраны буквами. В файле с вариантами-списком абзац «а)…» —
+  // скорее часть условия, и разбор таких файлов не меняется.
+  const strict = buildQuestions(items);
+  if (strict.questions.length > 0 && !items.some((i) => i.lettered)) {
+    return strict;
+  }
+  return buildQuestions(applyLooseLabels(items));
+};
+
+// Включает нестрогие метки. Если после «а)…» в том же ряду абзацев варианты
+// начинаются с «A) …», то «а)…» — перечень из условия, его не трогаем.
+const applyLooseLabels = (items: SourceItem[]): SourceItem[] => {
+  let beforeFirstVariant = false;
+  return [...items]
+    .reverse()
+    .map((it) => {
+      if (!it.looseLettered) {
+        beforeFirstVariant = false;
+        return it;
+      }
+      const lettered = it.lettered || !beforeFirstVariant;
+      if (it.lettered && FIRST_LETTER_RE.test(it.text)) {
+        beforeFirstVariant = true;
+      }
+      return { ...it, lettered };
+    })
+    .reverse();
+};
+
+const buildQuestions = (items: SourceItem[]): ConvertResult => {
   // Определяем формат: если нумерованных абзацев мало относительно числа
   // правильных меток — значит вопросы свёрстаны списком (вариант 2).
   const numberedP = items.filter((i) => i.kind === 'p' && i.numbered).length;
@@ -211,7 +252,10 @@ export const parseSourceHtml = (html: string): ConvertResult => {
     current.images.push(...it.images);
 
     if (it.kind === 'li' || it.lettered) {
-      const text = stripCorrectMarker(it.text);
+      const text = stripCorrectMarker(
+        it.text,
+        it.kind === 'li' ? VARIANT_LETTER_RE : LOOSE_VARIANT_LETTER_RE,
+      );
       if (text) {
         current.variants.push({ text, correct: it.correct });
         if (it.correct) current.hasCorrect = true;
